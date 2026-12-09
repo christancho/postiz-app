@@ -77,6 +77,12 @@ export class XProvider extends SocialAbstract implements SocialProvider {
   name = 'X';
   isBetweenSteps = false;
   scopes = [] as string[];
+  // OAuth 2.0 access tokens expire after 2 hours. A token rejected by
+  // finalizePost is refreshed and finalizePost repeated inside the activity;
+  // otherwise the arm -> confirm handshake reports a false "may have already
+  // published". finalizePost makes a single mutation (the article publish
+  // after its draft never throws RefreshToken).
+  refreshRepeat = true;
   // X rate limits are per user (300 posts / 3 hours), not per app, so the cap
   // only needs to keep bursts polite. With the pending flow the slot is held
   // for actual API work only (processing waits live in workflow timers), so a
@@ -1343,13 +1349,28 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }
 
     const publishUrl = `https://api.x.com/2/articles/${draftJson.data.id}/publish`;
-    const publishResponse = await this.fetch(publishUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: this.authorizationHeader('POST', publishUrl, accessToken),
-        'Content-Type': 'application/json',
-      },
-    });
+    let publishResponse: Response;
+    try {
+      publishResponse = await this.fetch(publishUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: this.authorizationHeader('POST', publishUrl, accessToken),
+          'Content-Type': 'application/json',
+        },
+      });
+    } catch (err) {
+      // The draft already exists: with refreshRepeat a RefreshToken here
+      // would repeat finalizeArticle and create a second draft.
+      if (err instanceof RefreshToken) {
+        throw new BadBody(
+          this.identifier,
+          '{}',
+          Buffer.from('{}'),
+          'X created the article draft but could not publish it, check your drafts on X'
+        );
+      }
+      throw err;
+    }
     const publishJson = (await publishResponse.json()) as {
       data?: { post_id: string };
       errors?: any[];
