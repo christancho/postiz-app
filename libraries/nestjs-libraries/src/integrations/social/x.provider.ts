@@ -163,6 +163,18 @@ export class XProvider extends SocialAbstract implements SocialProvider {
         value: string;
       }
     | undefined {
+    // 402 from the pay-per-use API: the X app has no credits left. Not a token
+    // problem (no refresh) and retrying won't help until credits are added.
+    if (
+      body.includes('CreditsDepleted') ||
+      /credits?[\s_-]*depleted/i.test(body)
+    ) {
+      return {
+        type: 'bad-body',
+        value:
+          'Your X developer app has run out of API credits, add credits in the X developer console (Billing) and try again',
+      };
+    }
     if (body.includes('You are not permitted to perform this action')) {
       return {
         type: 'bad-body',
