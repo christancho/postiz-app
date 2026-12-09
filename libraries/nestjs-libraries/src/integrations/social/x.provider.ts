@@ -526,17 +526,19 @@ export class XProvider extends SocialAbstract implements SocialProvider {
     }
 
     // X rotates the refresh token on every use: the new one must be stored.
+    // No users/me lookup here: the refresh keeps the stored name/picture and
+    // every X API read is billed.
     const {
-      client,
       accessToken,
       refreshToken: newRefreshToken,
       expiresIn,
     } = await this.oauth2AppClient().refreshOAuth2Token(refreshToken);
 
-    const { additionalSettings, ...user } = await this.userDetails(client);
-
     return {
-      ...user,
+      id: '',
+      name: '',
+      picture: '',
+      username: '',
       accessToken,
       refreshToken: newRefreshToken || refreshToken,
       expiresIn,
