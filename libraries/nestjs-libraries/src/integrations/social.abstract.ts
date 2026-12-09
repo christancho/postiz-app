@@ -343,6 +343,7 @@ export abstract class SocialAbstract {
   // hand straight to sharp. Lives here rather than in a helper so it can
   // classify a stall like the ranged reads below do.
   protected async readOrFetch(path: string, retried = false): Promise<Buffer> {
+    path = this.localUploadPath(path);
     if (path.indexOf('http') !== 0) {
       return readFileSync(this.localMediaPath(path));
     }
@@ -384,6 +385,7 @@ export abstract class SocialAbstract {
   // Resolves the total byte size of the media without loading it into memory:
   // a HEAD request for remote URLs, statSync for local files.
   protected async mediaSize(path: string, identifier = ''): Promise<number> {
+    path = this.localUploadPath(path);
     if (path.indexOf('http') === 0) {
       // the media path is user-influenced, keep the SSRF-safe dispatcher that
       // this.fetch applies to every other outbound request. identity encoding
@@ -410,6 +412,31 @@ export abstract class SocialAbstract {
     }
 
     return statSync(this.localMediaPath(path, identifier)).size;
+  }
+
+  // Media saved by the local storage provider is referenced by its public
+  // URL (${FRONTEND_URL}/uploads/...). Read it from UPLOAD_DIRECTORY instead of
+  // downloading it from ourselves: on a self-hosted install that URL usually
+  // resolves to a private address, which the SSRF-safe dispatcher (rightly)
+  // refuses, so every post with media failed. localMediaPath still confines
+  // the result to UPLOAD_DIRECTORY.
+  protected localUploadPath(path: string) {
+    const frontend = process.env.FRONTEND_URL?.replace(/\/+$/, '');
+    if (
+      !frontend ||
+      !process.env.UPLOAD_DIRECTORY ||
+      typeof path !== 'string' ||
+      !path.startsWith(frontend + '/uploads/')
+    ) {
+      return path;
+    }
+
+    const relative = stripQuery(path.slice((frontend + '/uploads').length));
+    try {
+      return process.env.UPLOAD_DIRECTORY + decodeURIComponent(relative);
+    } catch {
+      return process.env.UPLOAD_DIRECTORY + relative;
+    }
   }
 
   // Media that isn't a remote url is read from the worker's disk. The stored
@@ -443,6 +470,7 @@ export abstract class SocialAbstract {
     identifier = '',
     retried = false
   ): Promise<Buffer> {
+    path = this.localUploadPath(path);
     if (path.indexOf('http') === 0) {
       setHeartbeatDetails(
         `media chunk ${start}-${end} ${stripQuery(path)}`
@@ -516,6 +544,7 @@ export abstract class SocialAbstract {
     path: string,
     identifier = ''
   ): Promise<Readable> {
+    path = this.localUploadPath(path);
     if (path.indexOf('http') !== 0) {
       return createReadStream(this.localMediaPath(path, identifier));
     }
